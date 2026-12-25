@@ -38,7 +38,7 @@ export async function readStore(api, now = Date.now()) {
       return { date, cents: sold.get(date)?.net_cents ?? 0, units: sold.get(date)?.units ?? 0 };
     }),
     best: (best.breakdown ?? []).filter(({ net_cents }) => net_cents > 0).map(({ label, net_cents, units }) => ({ name: label ?? "", cents: net_cents, units })).slice(0, 10),
-    sales: sales.slice(0, SHOWN_SALES).map(({ product_name, price, country, created_at, refunded }) => ({ name: product_name, cents: price, country: country ?? "", time: Date.parse(created_at), refunded: !!refunded })),
+    sales: sales.slice(0, SHOWN_SALES).map(({ id, product_name, price, country, created_at, refunded }) => ({ id, name: product_name, cents: price, country: country ?? "", time: Date.parse(created_at), refunded: !!refunded })),
     payout: next ? { amount: next.amount, currency: String(next.currency ?? "usd").toUpperCase(), date: next.created_at.slice(0, 10) } : null,
   };
 }

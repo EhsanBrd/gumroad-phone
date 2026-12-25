@@ -94,6 +94,63 @@ export class GumroadApi {
   summary = async (from, to, group = "") =>
     this.#call("GET", `/sales/summary?${new URLSearchParams({ from, to, ...(group ? { group_by: group } : {}) })}`);
   payouts = async () => (await this.#call("GET", "/payouts")).payouts;
-  /** Discount codes that apply to the whole store or to some products. */
-  offerCodes = () => this.#all("/offer_codes", "offer_codes");
+
+  // ---------- what the phone page changes ----------
+
+  /** Whether the token may change things. Only a Full access one may see the emails. */
+  async mayChange() {
+    try {
+      await this.#call("GET", "/emails?type=draft");
+      return true;
+    } catch (error) {
+      if (error.code === "scope") return false;
+      throw error;
+    }
+  }
+
+  updateVersion = async (id, group, version, changes) =>
+    (await this.#call("PUT", `/products/${part(id)}/variant_categories/${part(group)}/variants/${part(version)}`, changes)).variant;
+  deleteProduct = (id) => this.#call("DELETE", `/products/${part(id)}`);
+  /** The newest 100 written reviews: [{ rating, message, created_at, rater_name, response }] */
+  reviews = async (id) => (await this.#call("GET", `/products/${part(id)}/reviews`)).product_reviews;
+
+  /** Discount codes of the whole store, or the ones that work for one product. */
+  offerCodes = (product = "") => this.#all(`${product ? `/products/${part(product)}` : ""}/offer_codes`, "offer_codes");
+  createOfferCode = async (product, code) => (await this.#call("POST", `/products/${part(product)}/offer_codes`, code)).offer_code;
+  updateOfferCode = async (id, changes) => (await this.#call("PUT", `/offer_codes/${part(id)}`, changes)).offer_code;
+  /** product: one that the code works for. */
+  deleteOfferCode = (product, id) => this.#call("DELETE", `/products/${part(product)}/offer_codes/${part(id)}`);
+
+  sale = async (id) => (await this.#call("GET", `/sales/${part(id)}`)).sale;
+  /** The newest 100 sales of a buyer. query: { email }, { name } or { license_key } */
+  findSales = async (query) => (await this.#call("GET", `/sales?${new URLSearchParams(query)}`)).sales;
+  /** cents: in the currency of the sale; everything without it. */
+  refund = async (id, cents = 0) => (await this.#call("PUT", `/sales/${part(id)}/refund`, cents ? { amount_cents: cents } : {})).sale;
+  resendReceipt = (id) => this.#call("POST", `/sales/${part(id)}/resend_receipt`);
+  setAccess = async (id, on) => (await this.#call("PUT", `/sales/${part(id)}/${on ? "undo_revoke_access" : "revoke_access"}`)).sale;
+  setLicense = (product, key, on) => this.#call("PUT", `/licenses/${on ? "enable" : "disable"}`, { product_id: product, license_key: key });
+  /** Gumroad emails the file to the account's own address. */
+  exportSales = (from, to) => this.#call("POST", "/sales/exports", { from, to });
+
+  emails = (more) => this.#all("/emails", "emails", more);
+  /** Makes a draft. audience: customers, followers, all, or product with a product_id. */
+  createEmail = async (email) => (await this.#call("POST", "/emails", email)).email;
+  previewEmail = (id) => this.#call("POST", `/emails/${part(id)}/preview`);
+  sendEmail = async (id) => (await this.#call("POST", `/emails/${part(id)}/send`)).email;
+  scheduleEmail = async (id, at) => (await this.#call("POST", `/emails/${part(id)}/schedule`, { to_be_published_at: at })).email;
+  unscheduleEmail = async (id) => (await this.#call("POST", `/emails/${part(id)}/unschedule`)).email;
+  deleteEmail = (id) => this.#call("DELETE", `/emails/${part(id)}`);
+
+  upsells = async () => (await this.#call("GET", "/upsells")).upsells;
+  updateUpsell = async (id, changes) => (await this.#call("PUT", `/upsells/${part(id)}`, changes)).upsell;
+  deleteUpsell = (id) => this.#call("DELETE", `/upsells/${part(id)}`);
+
+  utmLinks = () => this.#all("/utm_links", "utm_links");
+  createUtmLink = async (link) => (await this.#call("POST", "/utm_links", link)).utm_link;
+  setUtmLink = async (id, on) => (await this.#call("PUT", `/utm_links/${part(id)}/${on ? "enable" : "disable"}`)).utm_link;
+  deleteUtmLink = (id) => this.#call("DELETE", `/utm_links/${part(id)}`);
+
+  refundPolicy = async () => (await this.#call("GET", "/refund_policy")).refund_policy;
+  updateRefundPolicy = async (changes) => (await this.#call("PUT", "/refund_policy", changes)).refund_policy;
+  updateUser = async (changes) => (await this.#call("PUT", "/user", changes)).user;
 }
