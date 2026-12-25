@@ -28,6 +28,8 @@ button:disabled { opacity: .5; }
 .wide { width: 100%; margin: 10px 0; }
 .plain { min-height: 36px; padding: 2px 8px; border: 0; background: none; text-decoration: underline; font-size: 14px; }
 a.button { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; }
+input[type=file] { padding: 5px; font-size: 14px; }
+input::file-selector-button { min-height: 32px; margin-inline-end: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; font: inherit; }
 input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
 header select { margin: 0; }
 textarea { font: inherit; color: inherit; resize: vertical; }
@@ -57,6 +59,8 @@ label.row { cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .menu { display: grid; gap: 8px; }
 .menu button { display: grid; align-content: center; gap: 2px; width: 100%; min-height: 48px; text-align: start; }
+.menu a.button { min-height: 48px; }
+a.primary { border-color: var(--accent); }
 .item { display: grid; gap: 2px; }
 form.between { margin: 8px 0 4px; }
 form.between button { flex: none; white-space: nowrap; }

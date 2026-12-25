@@ -2,8 +2,8 @@
 <html lang="fa" dir="rtl">
   <head>
     <meta charset="utf-8" />
-    <!-- The page can reach nothing but itself and Gumroad's API, so a key can't leave it for anywhere else. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.gumroad.com; base-uri 'none'; form-action 'none'" />
+    <!-- The page can reach nothing but itself, Gumroad's API and Gumroad's own store of pictures, so a key can't leave it for anywhere else. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.gumroad.com https://public-files.gumroad.com https://gumroad-public-storage.s3.amazonaws.com https://gumroad-public-storage.s3.us-east-1.amazonaws.com https://s3.amazonaws.com/gumroad-public-storage/ https://s3.us-east-1.amazonaws.com/gumroad-public-storage/; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="no-referrer" />

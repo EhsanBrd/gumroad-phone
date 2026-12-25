@@ -69,7 +69,7 @@ function addStore(event) {
     save("digests", state.digests);
     $("#token").value = "";
     state.view = "home";
-    history.replaceState({ view: "home", page: null }, "");
+    history.replaceState({ ...history.state, view: "home", page: null }, "");
     say(full ? t("«{name}» اضافه شد.", { name }) : t("«{name}» اضافه شد؛ فقط برای دیدن.", { name }));
   });
 }
@@ -266,6 +266,8 @@ document.addEventListener("visibilitychange", () => {
   }
   if (away && Date.now() - away > LOCK_AFTER && !state.job && hasPassword() && !isLocked()) return lock();
   if (isStale()) refresh();
+  // Files are added on Gumroad's own page; back from there, a draft shows them.
+  if (state.page?.name === "product" && state.data?.product.published === false && !state.job && !state.busy && !isLocked() && !$("dialog")) readPage();
 });
 setInterval(() => { if (!document.hidden && isStale()) refresh(); }, 5 * 60e3);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

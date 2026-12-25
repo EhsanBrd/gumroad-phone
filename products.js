@@ -1,7 +1,9 @@
 // The products of one store: the list, changes to many of them, and the page of one.
 import { applyStep, describeStep, planPrice, planPrices, priceLabel, reversed, sameAs, slim } from "./changes.js";
 import { Problem, agree, api, current, describeChange, draw, facts, h, load, mayChange, named, notNow, openPage, openView, prepare, readPage, save, share, sheet, state, tell, web, work } from "./core.js";
-import { DIRECTIONS, LIMITS, OTHERS, PROBLEMS, ROUNDINGS, currencySymbol, isTooLow, priceText, readAmount, readChange, toUnits } from "./prices.js";
+import { DIRECTIONS, LIMITS, OTHERS, PROBLEMS, ROUNDINGS, currencySymbol, isTooLow, priceText, readAmount, readChange } from "./prices.js";
+import { addPhotos, newBundle, newProduct } from "./create.js";
+import { givesNothing, readPrice, readTags } from "./making.js";
 import { newCode } from "./manage.js";
 import { agoText, dateText, t } from "./words.js";
 
@@ -9,7 +11,7 @@ const SHOWN = 100;
 const list = { query: "", filter: "all", picking: false, picked: new Set(), shown: SHOWN };
 const FILTERS = [["all", "همهٔ محصول‌ها"], ["on", "منتشر"], ["off", "منتشر نشده"], ["bundles", "فقط باندل‌ها"], ["single", "بدون باندل‌ها"]];
 const PASSES = { all: () => true, on: ({ published }) => published, off: ({ published }) => !published, bundles: ({ bundle }) => bundle, single: ({ bundle }) => !bundle };
-const WHY = { ...PROBLEMS, groups: "چند گروه نسخه یا نسخه‌های هم‌نام دارد؛ قیمتش را در خود Gumroad عوض کنید.", same: "قیمتش همین الان همین است" };
+export const WHY = { ...PROBLEMS, groups: "چند گروه نسخه یا نسخه‌های هم‌نام دارد؛ قیمتش را در خود Gumroad عوض کنید.", same: "قیمتش همین الان همین است" };
 
 /** The products of a store as last read; reads them the first time. */
 export async function productsOf(host, again = false) {
@@ -37,10 +39,18 @@ function patch(host, id, changes) {
   keep();
 }
 
+/** Puts a new product at the top of the list, or its newer state. */
+export function addToList(host, product) {
+  const own = state.products[host];
+  if (!own) return;
+  own.list = [product, ...own.list.filter(({ id }) => id !== product.id)];
+  keep();
+}
+
 // ---------- changes to several products ----------
 
-/** Goes through the steps one by one. each: returns "" or why it failed. An error that concerns all of them ends it. */
-async function run(title, items, each) {
+/** Goes through the steps one by one. each: returns "" or why it failed. An error that concerns all of them ends it, and so does a step that the others need. */
+export async function run(title, items, each, explain = describeChange) {
   const job = { title, done: 0, total: items.length, failed: [], stop: false };
   state.job = job;
   const awake = await navigator.wakeLock?.request("screen").catch(() => null);
@@ -53,16 +63,17 @@ async function run(title, items, each) {
       if (why) job.failed.push({ name: item.name, text: why });
     } catch (error) {
       if (["token", "scope", "rate", "offline"].includes(error.code)) {
-        end = describeChange(error);
+        end = explain(error);
         break;
       }
-      job.failed.push({ name: item.name, text: describeChange(error) });
+      job.failed.push({ name: item.name, text: explain(error) });
+      if (item.needed) job.stop = "needed";
     }
     job.done++;
   }
   awake?.release().catch(() => {});
   state.job = null;
-  state.result = { title, done: job.done - job.failed.length, total: job.total, failed: job.failed, end: end || (job.stop ? t("متوقف شد.") : "") };
+  state.result = { title, done: job.done - job.failed.length, total: job.total, failed: job.failed, end: end || (job.stop === true ? t("متوقف شد.") : "") };
   draw();
 }
 
@@ -112,6 +123,10 @@ async function takeBack(made) {
   if (await agree({ title: t("قیمت {n} محصول به قبل برگردد؟", { n: steps.length }), body: priceLines(steps), action: t("برگردان") })) await startPrices(current(), steps, true);
 }
 
+export function stopPicking() {
+  list.picking = false;
+  list.picked.clear();
+}
 const picked = () => (state.products[current().host]?.list ?? []).filter(({ id }) => list.picked.has(id));
 
 async function changePrice(products) {
@@ -153,8 +168,7 @@ async function changePrice(products) {
     },
   });
   if (!steps) return;
-  list.picking = false;
-  list.picked.clear();
+  stopPicking();
   await startPrices(store, steps);
 }
 function skipped(all) {
@@ -162,19 +176,19 @@ function skipped(all) {
   return [...reasons].map(([problem, some]) => h("p", { class: "small muted" }, t("{n} محصول رد می‌شود: {why}", { n: some.length, why: t(WHY[problem]) })));
 }
 
-async function setPublished(products, on) {
+/** empty: buyers of this single product would get nothing. */
+async function setPublished(products, on, empty = false) {
   if (notNow()) return;
   const store = current();
   const some = products.filter(({ published }) => published !== on);
   if (!some.length) return tell(on ? t("همهٔ این محصول‌ها منتشر هستند.") : t("هیچ‌کدام از این محصول‌ها منتشر نیستند."));
   const sure = await agree({
     title: on ? t("{n} محصول در {store} منتشر شود؟", { n: some.length, store: store.name }) : t("{n} محصول در {store} از انتشار برداشته شود؟", { n: some.length, store: store.name }),
-    body: [!on && h("p", {}, t("تا دوباره منتشر نشوند، کسی نمی‌تواند آن‌ها را بخرد.")), h("div", { class: "scroll" }, some.map(({ name }) => h("div", { class: "line" }, named(name))))],
+    body: [on && empty && h("p", { class: "bad" }, t("این محصول نه فایلی دارد نه متنی برای خریدار؛ هر کس بخرد چیزی نمی‌گیرد.")), !on && h("p", {}, t("تا دوباره منتشر نشوند، کسی نمی‌تواند آن‌ها را بخرد.")), h("div", { class: "scroll" }, some.map(({ name }) => h("div", { class: "line" }, named(name))))],
     action: on ? t("منتشر کن") : t("بردار"), danger: !on,
   });
   if (!sure) return;
-  list.picking = false;
-  list.picked.clear();
+  stopPicking();
   await run(on ? t("انتشار") : t("برداشتن از انتشار"), some, async ({ id }) => {
     const product = await api(store.host).setPublished(id, on);
     if (!!product.published !== on) return t("Gumroad این تغییر را ذخیره نکرد.");
@@ -194,7 +208,7 @@ export function jobCard() {
   if (!result) return null;
   return h("section", { class: result.end || result.failed.length ? "card bad" : "card", id: "result", role: "status" }, h("p", { class: "strong" }, t("{title}: {n} از {total} انجام شد.", { title: result.title, n: result.done, total: result.total })), result.end && h("p", {}, result.end),
     result.failed.length > 0 && h("div", { class: "scroll" }, result.failed.map(({ name, text }) => h("div", { class: "line" }, named(name), h("div", { class: "small" }, text)))),
-    h("button", { onclick: () => { state.result = null; draw(); } }, t("بستن")));
+    h("div", { class: "actions" }, result.again && h("button", { id: "again", class: "primary", onclick: () => { if (notNow()) return; state.result = null; result.again(); } }, t("ادامه")), h("button", { onclick: () => { state.result = null; draw(); } }, t("بستن"))));
 }
 
 // ---------- the list ----------
@@ -205,9 +219,10 @@ const readAgain = (host) => work(() => productsOf(host, true));
 export function productsView() {
   const store = current();
   const own = state.products[store.host];
-  if (!own) return h("section", { class: "card", id: "products" }, h("p", { id: "reading", class: "muted" }, state.busy ? t("در حال خواندن…") : t("محصول‌های این فروشگاه هنوز خوانده نشده‌اند.")), h("button", { id: "read-products", class: "primary wide", disabled: state.busy, onclick: () => readAgain(store.host) }, t("خواندن محصول‌ها")));
+  const making = mayChange(store) && !list.picking && h("div", { class: "tiles" }, h("button", { id: "new-product", disabled: !!state.job, onclick: () => newProduct() }, t("محصول تازه")), own && h("button", { id: "new-bundle", disabled: !!state.job, onclick: startBundle }, t("باندل تازه")));
+  if (!own) return [jobCard(), making, h("section", { class: "card", id: "products" }, h("p", { id: "reading", class: "muted" }, state.busy ? t("در حال خواندن…") : t("محصول‌های این فروشگاه هنوز خوانده نشده‌اند.")), h("button", { id: "read-products", class: "primary wide", disabled: state.busy, onclick: () => readAgain(store.host) }, t("خواندن محصول‌ها")))];
   return [
-    jobCard(), journalCard(),
+    jobCard(), journalCard(), making,
     h("section", { class: "card", id: "products" },
       h("input", { id: "query", type: "search", dir: "auto", placeholder: t("جست‌وجو"), "aria-label": t("جست‌وجو"), value: list.query, oninput: (event) => { list.query = event.target.value; list.shown = SHOWN; redrawList(); } }),
       h("select", { id: "filter", "aria-label": t("کدام محصول‌ها"), onchange: (event) => { list.filter = event.target.value; list.shown = SHOWN; redrawList(); } }, FILTERS.map(([key, text]) => h("option", { value: key, selected: key === list.filter }, t(text)))),
@@ -215,6 +230,12 @@ export function productsView() {
       h("div", { id: "found" }, foundList())),
     list.picking && !state.job && pickBar(),
   ];
+}
+function startBundle() {
+  if (notNow()) return;
+  list.picking = true;
+  list.picked.clear();
+  tell(t("محصول‌های داخل باندل را انتخاب کنید و پایین صفحه «ساخت باندل» را بزنید."));
 }
 /** Only the list: replacing the search box while somebody types into it would disturb the phone's keyboard. */
 function redrawList() {
@@ -253,7 +274,8 @@ function pickBar() {
     h("div", { class: "actions" },
       h("button", { id: "bulk-price", class: "primary", disabled: none, onclick: () => changePrice(picked()) }, t("قیمت")),
       h("button", { id: "bulk-on", disabled: none, onclick: () => setPublished(picked(), true) }, t("انتشار")),
-      h("button", { id: "bulk-off", disabled: none, onclick: () => setPublished(picked(), false) }, t("برداشتن از انتشار"))));
+      h("button", { id: "bulk-off", disabled: none, onclick: () => setPublished(picked(), false) }, t("برداشتن از انتشار")),
+      h("button", { id: "bulk-bundle", disabled: list.picked.size < 2, onclick: () => newBundle(picked()) }, t("ساخت باندل"))));
 }
 /** The chosen products belong to one store. */
 export function resetList() {
@@ -286,10 +308,9 @@ async function editPrice(product) {
     action: t("ادامه"),
     run: async (values) => {
       const totals = Object.fromEntries(versions.map(({ name }, index) => {
-        const text = values[`p${index}`].trim();
-        const price = /^[0۰]+$/.test(text) ? 0 : readAmount(text);
-        if (price === null) throw new Problem(t("قیمت را مثل 7.99 بنویسید."));
-        return [name, toUnits(price, item.currency)];
+        const cents = readPrice(values[`p${index}`], item.currency);
+        if (cents === null) throw new Problem(t("قیمت را مثل 7.99 بنویسید."));
+        return [name, cents];
       }));
       if (isTooLow(item.currency, Object.values(totals))) throw new Problem(t(PROBLEMS.minimum));
       const next = planPrices(item, totals);
@@ -303,7 +324,7 @@ async function editPrice(product) {
 }
 
 let categories = null;
-async function categoryOptions(host) {
+export async function categoryOptions(host) {
   categories ??= await api(host).categories();
   const byId = new Map(categories.map((item) => [item.id, item]));
   const path = (item) => (byId.has(item.parent_id) ? `${path(byId.get(item.parent_id))} › ${item.label}` : item.label);
@@ -336,9 +357,8 @@ async function editProduct(product) {
       const changes = Object.fromEntries(Object.entries(values).filter(([name, value]) => (typeof value === "string" ? value.trim() : value) !== before[name]));
       if (!Object.keys(changes).length) return true;
       if (changes.tags !== undefined) {
-        const tags = [...new Set(changes.tags.split(/[,،]/).map((tag) => tag.trim().toLowerCase()).filter(Boolean))];
-        if (tags.length > 10 || tags.some((tag) => tag.length < 2 || tag.length > 20)) throw new Problem(t("حداکثر ۱۰ تگ، هر کدام ۲ تا ۲۰ حرف."));
-        changes.tags = tags;
+        changes.tags = readTags(changes.tags);
+        if (!changes.tags) throw new Problem(t("حداکثر ۱۰ تگ، هر کدام ۲ تا ۲۰ حرف."));
       }
       if (changes.max_purchase_count !== undefined) changes.max_purchase_count = readCount(changes.max_purchase_count);
       if (changes.taxonomy_id === "") changes.taxonomy_id = null;
@@ -373,12 +393,20 @@ async function removeProduct({ id, name }) {
   tell(t("«{name}» حذف شد.", { name }));
 }
 
+/** Where Gumroad's own editor takes the files, which a page like this one can't send. */
+const editorOf = ({ id, short_url, bundle_products }) => {
+  const permalink = /^https:\/\/[^/]+\/l\/([^/?#]+)/.exec(short_url ?? "")?.[1];
+  return bundle_products?.length ? `https://gumroad.com/bundles/${encodeURIComponent(id)}/content/edit` : permalink && `https://gumroad.com/products/${permalink}/edit/content`;
+};
+
 const STARS = (rating) => "★".repeat(rating) + "☆".repeat(5 - rating);
 function productPage({ product, reviews }) {
   const store = current();
   const item = slim(product);
   const may = mayChange(store);
   const act = (text, onclick, props = {}) => h("button", { disabled: !!state.job, onclick, ...props }, text);
+  const inside = (product.bundle_products ?? []).map(({ product_id }) => state.products[store.host]?.list.find(({ id }) => id === product_id)?.name ?? "…");
+  const empty = givesNothing(product);
   return [
     jobCard(),
     h("section", { class: "card", id: "product" }, h("h2", {}, h("bdi", {}, product.name)),
@@ -388,13 +416,20 @@ function productPage({ product, reviews }) {
         [t("تعداد فروش"), product.sales_count === undefined ? "" : String(product.sales_count)],
         [t("حداکثر تعداد فروش"), product.max_purchase_count && String(product.max_purchase_count)],
         [t("دسته‌بندی"), product.category_label], [t("تگ‌ها"), (product.tags ?? []).join(", ")],
+        [t("داخل باندل"), inside.join("\n")], [t("فایل‌ها"), !item.bundle && String(product.files?.length ?? 0)], [t("کاورها"), String(product.covers?.length ?? 0)],
       ]),
       h("div", { class: "actions" }, web(product.short_url, t("باز کردن"), { class: "button" }), act(t("فرستادن لینک"), () => share(product.name, product.short_url)))),
+    may && empty && !item.published && h("section", { class: "card", id: "no-files" }, h("p", { class: "strong" }, t("این محصول هنوز فایل ندارد.")),
+      h("p", { class: "small" }, t("فایل فروش را فقط صفحهٔ خود Gumroad می‌پذیرد. آنجا با حساب همین فروشگاه وارد شوید، فایل را اضافه و ذخیره کنید و برگردید.")),
+      h("div", { class: "actions" }, web(editorOf(product), t("افزودن فایل در Gumroad"), { class: "button primary" }))),
     may && h("section", { class: "card menu" },
       act(t("تغییر قیمت"), () => editPrice(product), { id: "edit-price", class: "primary" }),
-      act(item.published ? t("برداشتن از انتشار") : t("انتشار"), () => setPublished([item], !item.published), { id: "toggle" }),
+      act(item.published ? t("برداشتن از انتشار") : t("انتشار"), () => setPublished([item], !item.published, empty), { id: "toggle" }),
       act(t("ویرایش نام، تگ، دسته‌بندی و موجودی"), () => editProduct(product), { id: "edit" }),
+      act(t("افزودن عکس"), () => addPhotos(product), { id: "photos" }),
       act(t("ساخت کد تخفیف برای این محصول"), () => newCode(item), { id: "code" }),
+      !item.bundle && item.problem !== "membership" && item.problem !== "groups" && act(t("محصول تازه مثل این"), () => newProduct(product), { id: "copy" }),
+      !empty && web(editorOf(product), t("باز کردن در ویرایشگر Gumroad"), { class: "button" }),
       act(t("حذف محصول"), () => removeProduct(product), { id: "remove", class: "bad" })),
     !may && lockedNote(),
     h("section", { class: "card", id: "reviews" }, h("h2", {}, t("نظرها")),

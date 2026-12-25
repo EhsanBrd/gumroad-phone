@@ -108,6 +108,8 @@ export class GumroadApi {
     }
   }
 
+  /** Puts products into a bundle, in this order: [{ product_id, variant_id }]. One with several versions needs variant_id. */
+  setBundle = async (id, products) => (await this.#call("PUT", `/products/${part(id)}/bundle_contents`, { products: products.map((product, position) => ({ ...product, quantity: 1, position })) })).product;
   updateVersion = async (id, group, version, changes) =>
     (await this.#call("PUT", `/products/${part(id)}/variant_categories/${part(group)}/variants/${part(version)}`, changes)).variant;
   deleteProduct = (id) => this.#call("DELETE", `/products/${part(id)}`);

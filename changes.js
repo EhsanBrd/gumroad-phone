@@ -2,13 +2,13 @@
 import { changePrices, formatMoney, shownPrices } from "./prices.js";
 
 /** The little of a product that the list needs. Gumroad's answer holds the whole description and all files. */
-export function slim({ id, name, published, price, currency, variants, is_tiered_membership, bundle_products, customizable_price, sales_count, short_url, formatted_price }) {
+export function slim({ id, name, published, price, currency, variants, is_tiered_membership, bundle_products, customizable_price, sales_count, short_url, formatted_price, thumbnail_url, taxonomy_id }) {
   const groups = variants ?? [];
   const versions = (groups[0]?.options ?? []).map((option) => ({ name: option.name, extra: option.price_difference ?? 0 }));
   const paid = price > 0 || versions.some(({ extra }) => extra > 0);
   return {
     id, name, published: !!published, base: price ?? 0, currency: String(currency ?? "usd").toLowerCase(), versions,
-    bundle: !!bundle_products?.length, open: !!customizable_price, sales: sales_count ?? null, url: short_url ?? "", text: formatted_price ?? "",
+    bundle: !!bundle_products?.length, ...(bundle_products?.length ? { members: bundle_products.map(({ product_id }) => product_id) } : {}), thumb: thumbnail_url ?? "", category: String(taxonomy_id ?? ""), open: !!customizable_price, sales: sales_count ?? null, url: short_url ?? "", text: formatted_price ?? "",
     // Versions are recognised by their name, so two of the same name can't be told apart.
     problem: is_tiered_membership ? "membership" : groups.length > 1 || new Set(versions.map((version) => version.name)).size < versions.length ? "groups" : paid ? "" : "free",
   };

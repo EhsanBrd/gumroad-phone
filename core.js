@@ -72,7 +72,7 @@ const ERRORS = {
 export function describe(error) {
   if (error instanceof Problem) return error.message;
   if (!(error instanceof ApiError)) console.error(error);
-  if (error.code === "refused") return t("Gumroad جواب داد: {text}", { text: error.text });
+  if (error.code === "refused") return t("Gumroad جواب داد: {text}", { text: error.text.replace(/<[^>]*>/g, "") });
   return t(ERRORS[error.code] ?? "جواب Gumroad قابل خواندن نبود.");
 }
 /** The same for a change: without an answer nobody knows whether it was made. */
@@ -139,6 +139,7 @@ export async function dropStore(host) {
     if (name) save(name, list);
   }
   if (state.shop === host) chooseShop("");
+  state.result = null;
   if (load("prices", null)?.host === host) localStorage.removeItem("prices");
   await saveStores();
 }
@@ -226,26 +227,33 @@ export function openPage(name, id = "") {
   return show(state.view, page);
 }
 export function openView(view) {
-  history.replaceState({ view, page: null }, "");
+  history.replaceState({ view, page: null, guarded: history.state?.guarded }, "");
   return show(view, null);
+}
+/** Without an entry under it, the phone's back button would leave the whole page instead of closing the sheet. */
+function guard() {
+  if (state.page || history.state?.guarded) return;
+  history.replaceState({ view: state.view, page: null, ground: true }, "");
+  history.pushState({ view: state.view, page: null, guarded: true }, "");
 }
 addEventListener("popstate", ({ state: there }) => {
   const dialog = [...document.querySelectorAll("dialog")].at(-1);
-  if (!dialog) return show(there?.view ?? "home", there?.page ?? null);
+  if (!dialog) return there?.ground ? history.back() : show(there?.view ?? "home", there?.page ?? null);
   // The phone's back button closes the sheet first, unless a change is being made right now.
-  history.pushState({ view: state.view, page: state.page }, "");
+  history.pushState({ view: state.view, page: state.page, guarded: !state.page }, "");
   if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
 });
 
 // ---------- sheets ----------
 
 let last = 0;
-/** One field of a sheet: { id, label, type, value, options: [[value, text]], hint, when: values => shown }. */
-function control({ id, label, type = "text", value = "", options, hint, mode, max }) {
+/** One field of a sheet: { id, label, type, value, options: [[value, text]], hint, when: values => shown }. The value of "files" is a FileList. */
+function control({ id, label, type = "text", value = "", options, hint, mode, max, rows = 6, accept }) {
   const name = `f${++last}`;
   const box =
     type === "select" ? h("select", { id: name }, options.map(([key, text]) => h("option", { value: key, selected: key === value }, text)))
-    : type === "area" ? h("textarea", { id: name, rows: 6, dir: "auto", value })
+    : type === "area" ? h("textarea", { id: name, rows, dir: "auto", value })
+    : type === "files" ? h("input", { id: name, type: "file", accept, multiple: true, files: value || null })
     : type === "check" ? h("input", { id: name, type: "checkbox", checked: !!value })
     : h("input", { id: name, type, value, inputMode: mode, maxLength: max, dir: type === "text" && !mode ? "auto" : "ltr", autocomplete: "off", autocapitalize: mode || type === "password" ? "off" : null });
   box.dataset.field = id;
@@ -257,14 +265,15 @@ function control({ id, label, type = "text", value = "", options, hint, mode, ma
  * A form or a question over the page. Resolves to what run returns, or null when it was closed.
  * run gets the values. It may throw a Problem, and returns false to keep the sheet open.
  * sure: a sentence that has to be ticked first. preview: values => what to show under the fields.
+ * memo: an object that remembers what was typed, for opening the same form again.
  */
-export function sheet({ title, body, fields = [], action, danger = false, sure = "", preview, run = () => true }) {
+export function sheet({ title, body, fields = [], action, danger = false, sure = "", preview, memo, run = () => true }) {
   return new Promise((resolve) => {
     let result = null;
     let running = false;
-    const rows = fields.map(control);
+    const rows = fields.map((field) => control({ ...field, value: memo?.[field.id] ?? field.value }));
     const inputs = rows.map((row) => row.querySelector("[data-field]"));
-    const values = () => Object.fromEntries(inputs.map((input) => [input.dataset.field, input.type === "checkbox" ? input.checked : input.value]));
+    const values = () => Object.fromEntries(inputs.map((input) => [input.dataset.field, input.type === "checkbox" ? input.checked : input.type === "file" ? input.files : input.value]));
     const problem = h("p", { class: "bad problem", role: "alert", hidden: true });
     const shown = h("div", { class: "preview" });
     const tick = sure && h("input", { type: "checkbox", id: `f${++last}` });
@@ -272,6 +281,7 @@ export function sheet({ title, body, fields = [], action, danger = false, sure =
     const close = h("button", { type: "button", onclick: () => dialog.close() }, t("انصراف"));
     const refresh = () => {
       const now = values();
+      if (memo) Object.assign(memo, now);
       fields.forEach(({ when }, index) => { if (when) rows[index].hidden = !when(now); });
       if (preview) shown.replaceChildren(...[preview(now)].flat(3).filter(Boolean));
       go.disabled = running || (!!tick && !tick.checked);
@@ -309,6 +319,7 @@ export function sheet({ title, body, fields = [], action, danger = false, sure =
       },
     }, form);
     refresh();
+    guard();
     document.body.append(dialog);
     dialog.showModal();
   });

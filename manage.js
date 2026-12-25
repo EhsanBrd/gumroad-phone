@@ -1,5 +1,6 @@
 // The rest of one store: discount codes, emails, upsells, tracking links, payouts, the refund policy and the profile.
 import { Problem, agree, api, copy, current, facts, h, mayChange, named, notNow, openPage, prepare, readPage, sheet, state, tell, web } from "./core.js";
+import { textHtml } from "./making.js";
 import { currencySymbol, formatMoney, priceText, readAmount, readPercent, toUnits } from "./prices.js";
 import { lockedNote, productsOf, readCount, refundPeriods } from "./products.js";
 import { dateText, t, timeText } from "./words.js";
@@ -165,22 +166,6 @@ const AUDIENCES = [["customers", "مشتری‌ها"], ["followers", "دنبال
 const AUDIENCE_NAMES = { seller: "مشتری‌ها", follower: "دنبال‌کننده‌ها", audience: "همهٔ مخاطب‌ها", product: "خریدارهای یک محصول", variant: "خریدارهای یک نسخه", affiliate: "همکارهای فروش" };
 const EMAIL_STATES = { draft: ["muted", "پیش‌نویس"], scheduled: ["good", "زمان‌بندی شده"], published: ["good", "فرستاده شده"] };
 
-const escapeHtml = (text) => text.replace(/[&<>"]/g, (letter) => `&#${letter.charCodeAt(0)};`);
-const LINK = /\[([^\][\n]+)\]\((https?:\/\/[^\s()]+)\)|https?:\/\/[^\s<>"]*[^\s<>"'.,;:!?)]/g;
-/** Every line is a paragraph; plain addresses and [name](address) are links. */
-export function emailHtml(text) {
-  const inline = (line) => {
-    let html = "";
-    let at = 0;
-    for (const match of line.matchAll(LINK)) {
-      const [whole, name = whole, address = whole] = match;
-      html += `${escapeHtml(line.slice(at, match.index))}<a href="${escapeHtml(address)}">${escapeHtml(name)}</a>`;
-      at = match.index + whole.length;
-    }
-    return html + escapeHtml(line.slice(at));
-  };
-  return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => `<p>${inline(line)}</p>`).join("");
-}
 /** The words of an email, without running or loading anything in it. */
 const plainText = (html) => {
   const page = new DOMParser().parseFromString(String(html ?? "").replace(/<\/(p|h\d|li|div)>|<br\s*\/?>/gi, "$&\n"), "text/html");
@@ -204,7 +189,7 @@ async function newEmail() {
     run: async ({ subject, body, audience, product }) => {
       if (!subject.trim() || !body.trim()) throw new Problem(t("موضوع و متن را بنویسید."));
       if (audience === "product" && !product) throw new Problem(t("این فروشگاه هنوز محصولی ندارد."));
-      await api(store.host).createEmail({ subject: subject.trim(), body: emailHtml(body), audience, ...(audience === "product" ? { product_id: product } : {}) });
+      await api(store.host).createEmail({ subject: subject.trim(), body: textHtml(body), audience, ...(audience === "product" ? { product_id: product } : {}) });
       return true;
     },
   }), t("پیش‌نویس ذخیره شد. هنوز برای کسی فرستاده نشده."));
